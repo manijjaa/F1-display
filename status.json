@@ -1,0 +1,14 @@
+{
+  "season": 2026,
+  "round": 23,
+  "race": "Abu Dhabi Grand Prix",
+  "circuit": "yas_marina",
+  "circuit_file": "ae-2009.geojson",
+  "days_to_race": 1,
+  "grid": false,
+  "weather": true,
+  "standings_season": 2026,
+  "stale": [],
+  "notes": [],
+  "generated": "2026-12-05 04:40 UTC"
+}
