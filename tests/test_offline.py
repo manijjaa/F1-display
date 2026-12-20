@@ -77,6 +77,25 @@ def test_off_season_uses_next_year_and_last_standings():
     assert card["info"]["days_to_race"] == 84
     assert card["info"]["standings_season"] == 2026
     assert card["race"]["weather"] is None and card["grid"] is None
+    assert not any("f1calendar" in n for n in card["info"]["notes"])     # Jolpica wins when it has the season
+
+
+def test_off_season_falls_back_to_f1calendar():
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = Path(tmp) / "cache"
+        shutil.copytree(FIXTURES, cache)
+        (cache / "schedule-2027.json").unlink()                       # Jolpica hasn't loaded 2027 yet
+        card, _ = card_at("2026-12-20 10:00", cache=cache, name="off_season_f1calendar")
+    r = card["race"]
+    assert r["name"] == "Bahrain Grand Prix"
+    assert r["circuit_file"] == "bh-2002.geojson"
+    assert r["dates"] == "12–14 March"
+    assert r["schedule"] == [("FP1", "Fri", "13:30", False), ("Sprint Q", "Fri", "17:30", False),
+                             ("Sprint", "Sat", "14:00", False), ("Quali", "Sat", "18:00", False),
+                             ("Race", "Sun", "17:00", True)]
+    assert card["info"]["days_to_race"] == 84
+    assert card["standings"][0] == ("ANT", "MER", 390)
+    assert any("f1calendar" in n for n in card["info"]["notes"])
 
 
 def test_bahrain_after_qualifying():
@@ -99,6 +118,7 @@ def test_overrides_fill_a_missing_season():
         cache = Path(tmp) / "cache"
         shutil.copytree(FIXTURES, cache)
         (cache / "schedule-2027.json").unlink()
+        (cache / "f1calendar-2027.json").unlink()
         overrides = Path(tmp) / "overrides.yaml"
         overrides.write_text(
             "races:\n"
@@ -124,6 +144,31 @@ def test_api_down_falls_back_to_cache():
             f1data.JOLPICA, f1data.OPEN_METEO, f1data.time.sleep = saved
         assert card["race"]["name"] == "Las Vegas Grand Prix"
         assert "schedule-2026" in card["info"]["stale"]
+
+
+def test_failure_keeps_last_card_and_alerts_once_a_day():
+    def run(cache, when):
+        return make_image.main(["--offline", "--cache", str(cache), "--out", str(out), "--now", when])
+
+    with tempfile.TemporaryDirectory() as tmp:
+        out, empty = Path(tmp) / "site", Path(tmp) / "empty-cache"
+        empty.mkdir()
+        assert run(FIXTURES, "2026-12-20 10:00") == 0
+        good_card = (out / "f1.epdgz").read_bytes()
+        assert "error" not in make_image.read_status(out)
+
+        assert run(empty, "2026-12-20 10:30") == 1                    # breaks: red run, one email
+        status = make_image.read_status(out)
+        assert status["error_since"] == "2026-12-20 08:30 UTC" and status["race"] == "Bahrain Grand Prix"
+        assert (out / "f1.epdgz").read_bytes() == good_card             # old card stays up
+
+        assert run(empty, "2026-12-20 11:00") == 0                    # still broken: quiet
+        assert run(empty, "2026-12-21 07:00") == 0
+        assert run(empty, "2026-12-21 10:30") == 1                    # a day later: one reminder
+        assert make_image.read_status(out)["error_since"] == "2026-12-20 08:30 UTC"
+
+        assert run(FIXTURES, "2026-12-21 11:00") == 0                 # recovered: error cleared
+        assert "error" not in make_image.read_status(out)
 
 
 def test_epdgz_matches_png_pixel_for_pixel():

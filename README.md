@@ -32,6 +32,10 @@ Seeed XIAO EE04), set orientation to landscape, rotation mode to URL, and the im
 - Weather: shown once the whole weekend is inside the 16-day forecast (circuit local days).
 - Standings: current season top 3; before round 1, last season's final table.
 - If an API is down, the last good data is used (`status.json` lists it under `stale`).
+- If Jolpica hasn't loaded a season yet (typically December to February), the schedule comes from
+  [f1calendar.com](https://f1calendar.com)'s open data, which has new seasons and session times much earlier.
+- If the card can't be built at all, the last good card stays up and `status.json` shows the `error`.
+  The run turns red (GitHub emails you) when it first breaks, then at most once a day until it recovers.
 
 ## Files
 
@@ -49,7 +53,8 @@ Run locally: `pip install -r requirements.txt`, then `python make_image.py` (wri
 
 ## Credits
 
-- Data: [Jolpica-F1](https://github.com/jolpica/jolpica-f1), weather by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0)
+- Data: [Jolpica-F1](https://github.com/jolpica/jolpica-f1), weather by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0),
+  off-season schedule from [sportstimes/f1](https://github.com/sportstimes/f1) (f1calendar.com, MIT)
 - Circuit outlines: [bacinger/f1-circuits](https://github.com/bacinger/f1-circuits) (MIT, see `assets/circuits/LICENSE.md`)
 - Font: [Albert Sans](https://fonts.google.com/specimen/Albert+Sans) (SIL OFL, see `assets/fonts/OFL.txt`)
 - Not affiliated with Formula 1. F1 and Formula 1 are trademarks of Formula One Licensing B.V.

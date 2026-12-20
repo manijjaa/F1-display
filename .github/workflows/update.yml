@@ -29,23 +29,29 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
-      - name: Restore last good data
+      # Start from what is published now (card, status.json, data cache), so a failed
+      # render leaves the last good card in place.
+      - name: Restore the published card and data
+        id: restore
         run: |
+          mkdir -p site
           if git fetch --quiet --depth=1 origin display 2>/dev/null; then
-            git archive FETCH_HEAD cache 2>/dev/null | tar -x || true
+            git archive FETCH_HEAD | tar -x -C site
           fi
 
+      # Fails (red run, GitHub email) when the card first can't be built, then at most
+      # once a day; status.json on the display branch always says what went wrong.
       - name: Render
-        run: python make_image.py --out site --cache cache
+        run: python make_image.py --out site --cache site/cache
 
       # The display branch only ever holds one commit: the latest card, its data cache
       # and status.json. The frame downloads
       # https://raw.githubusercontent.com/<owner>/<repo>/display/f1.epdgz
       - name: Publish to the display branch
+        if: always() && steps.restore.outcome == 'success'
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp -r cache site/cache
           cd site
           git init --quiet -b display
           git add -A

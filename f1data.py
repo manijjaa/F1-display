@@ -2,6 +2,8 @@
 
 Sources (no API keys needed):
   Jolpica-F1 (the Ergast successor)  schedule, qualifying, driver standings
+  f1calendar.com data (GitHub)       schedule fallback for a season Jolpica hasn't loaded yet
+                                     (it publishes new seasons and session times much earlier)
   Open-Meteo                         race-weekend forecast at the circuit
 
 Everything on the card is shown in Vilnius time. Every successful API response
@@ -34,6 +36,7 @@ TZ = ZoneInfo("Europe/Vilnius")
 UTC = dt.timezone.utc
 
 JOLPICA = "https://api.jolpi.ca/ergast/f1"
+F1CALENDAR = "https://raw.githubusercontent.com/sportstimes/f1/main/_db/f1"
 OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
 USER_AGENT = "f1-eink-card/1.0 (home e-paper display)"
 
@@ -189,6 +192,31 @@ def parse_races(data):
     return races
 
 
+# f1calendar.com session keys -> label on the card (times are UTC ISO strings)
+F1CALENDAR_KEYS = [("fp1", "FP1"), ("fp2", "FP2"), ("fp3", "FP3"), ("sprintQualifying", "Sprint Q"),
+                   ("sprint", "Sprint"), ("qualifying", "Quali")]
+
+
+def _iso_session(label, value):
+    start = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+    start = (start if start.tzinfo else start.replace(tzinfo=UTC)).astimezone(UTC)
+    return Session(label, start, start.astimezone(TZ).date())
+
+
+def parse_f1calendar(data, season):
+    races = []
+    for r in data.get("races", []):
+        times = r.get("sessions", {})
+        if r.get("canceled") or "gp" not in times:
+            continue
+        sessions = [_iso_session(label, times[key]) for key, label in F1CALENDAR_KEYS if times.get(key)]
+        sessions.sort(key=lambda s: s.sort_key)
+        sessions.append(_iso_session("Race", times["gp"]))
+        races.append(Race(season, int(r["round"]), f"{r['name']} Grand Prix", r.get("slug", ""),
+                          float(r["latitude"]), float(r["longitude"]), sessions))
+    return races
+
+
 # ------------------------------------------------------------------ overrides
 def load_yaml(path):
     path = Path(path)
@@ -230,20 +258,33 @@ def rollover(race):
     return dt.datetime.combine(monday, ROLLOVER, tzinfo=TZ)
 
 
+def season_races(fetcher, season, notes):
+    """Jolpica's schedule; for a season it hasn't loaded yet, the f1calendar.com one."""
+    try:
+        races = parse_races(fetcher.get(f"{JOLPICA}/{season}/races/", f"schedule-{season}", {"limit": 100}))
+    except FetchError as e:
+        notes.append(str(e))
+        races = []
+    if races:
+        return races
+    try:
+        races = parse_f1calendar(fetcher.get(f"{F1CALENDAR}/{season}.json", f"f1calendar-{season}"), season)
+    except FetchError as e:
+        notes.append(str(e))
+        return []
+    if races:
+        notes.append(f"{season} schedule from f1calendar.com (not in Jolpica yet)")
+    return races
+
+
 def next_race(fetcher, now, overrides, notes):
     year = now.astimezone(TZ).year
     for season in (year, year + 1):          # year + 1 covers December after the finale
-        try:
-            data = fetcher.get(f"{JOLPICA}/{season}/races/", f"schedule-{season}", {"limit": 100})
-            races = parse_races(data)
-        except FetchError as e:
-            notes.append(str(e))
-            races = []
-        races = apply_overrides(races, overrides, season)
+        races = apply_overrides(season_races(fetcher, season, notes), overrides, season)
         race = next((r for r in races if now < rollover(r)), None)
         if race:
             return race
-    raise FetchError("no upcoming race in the API or overrides.yaml")
+    raise FetchError("no upcoming race in Jolpica, f1calendar.com or overrides.yaml")
 
 
 def date_range(first, last):
@@ -299,7 +340,7 @@ def weekend_weather(fetcher, race, now):
     data = fetcher.get(OPEN_METEO, f"weather-{race.season}-{race.round}", {
         "latitude": race.lat, "longitude": race.lon, "timezone": "auto",
         "daily": "weather_code,temperature_2m_max", "forecast_days": FORECAST_DAYS,
-        "past_days": 2,          # keeps Friday and Saturday on the card during the weekend
+        "past_days": 3,          # keeps Fri-Sun on the card until the Monday rollover
     })
     offset = dt.timedelta(seconds=data.get("utc_offset_seconds", 0))
     race_day = (race.race.start + offset).date() if race.race.start else race.race.day
