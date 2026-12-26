@@ -1,0 +1,16 @@
+{
+  "season": 2027,
+  "round": 1,
+  "race": "Bahrain Grand Prix",
+  "circuit": "bahrain-grand-prix",
+  "circuit_file": "bh-2002.geojson",
+  "days_to_race": 78,
+  "grid": false,
+  "weather": false,
+  "standings_season": 2026,
+  "stale": [],
+  "notes": [
+    "2027 schedule from f1calendar.com (not in Jolpica yet)"
+  ],
+  "generated": "2026-12-26 14:25 UTC"
+}
